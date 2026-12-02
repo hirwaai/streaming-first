@@ -20,6 +20,7 @@ class Channel {
     required this.tagline,
     required this.color,
     required this.schedule,
+    this.isPremium = false,
   });
 
   final int id;
@@ -30,6 +31,7 @@ class Channel {
   final String tagline;
   final int color;
   final List<ProgramSlot> schedule;
+  final bool isPremium;
 }
 
 class AppUser {

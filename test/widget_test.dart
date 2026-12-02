@@ -7,26 +7,48 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:livestream_app/main.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets('Home screen shows streaming channels and navigation', (tester) async {
     await tester.pumpWidget(const LiveStreamApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Connexion'), findsWidgets);
+    expect(find.text('Se connecter'), findsOneWidget);
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.enterText(find.byType(TextField).at(0), 'alice@streamhub.app');
+    await tester.enterText(find.byType(TextField).at(1), 'password123');
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
 
     expect(find.text('StreamHub'), findsOneWidget);
     expect(find.text('Chaînes'), findsOneWidget);
     expect(find.text('Sport Live'), findsOneWidget);
     expect(find.text('News 24'), findsOneWidget);
 
-    await tester.tap(find.byType(NavigationBar));
+    await tester.tap(find.text('Guide'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Guide des programmes'), findsNothing);
+    expect(find.text('Guide des programmes'), findsOneWidget);
   });
 
   testWidgets('Open channel detail screen', (tester) async {
     await tester.pumpWidget(const LiveStreamApp());
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).at(0), 'alice@streamhub.app');
+    await tester.enterText(find.byType(TextField).at(1), 'password123');
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('Sport Live'));
     await tester.pumpAndSettle();
@@ -37,31 +59,49 @@ void main() {
 
   testWidgets('login screen validates user input and authenticates', (tester) async {
     await tester.pumpWidget(const LiveStreamApp());
+    await tester.pumpAndSettle();
 
-    expect(find.text('Connexion'), findsOneWidget);
+    expect(find.text('Connexion'), findsWidgets);
+    expect(find.text('Se connecter'), findsOneWidget);
 
-    await tester.tap(find.text('Se connecter'));
+    await tester.enterText(find.byType(TextField).at(0), '');
+    await tester.enterText(find.byType(TextField).at(1), '');
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.tap(find.byType(FilledButton));
     await tester.pump();
 
     expect(find.text('Saisissez une adresse e-mail valide.'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).at(0), 'alice@streamhub.app');
     await tester.enterText(find.byType(TextField).at(1), 'password123');
-    await tester.tap(find.text('Se connecter'));
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.tap(find.byType(FilledButton));
     await tester.pumpAndSettle();
 
     expect(find.text('Chaînes'), findsOneWidget);
   });
 
+  testWidgets('guest can browse without account', (tester) async {
+    await tester.pumpWidget(const LiveStreamApp());
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Continuer sans compte'));
+    await tester.tap(find.text('Continuer sans compte'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Chaînes'), findsOneWidget);
+    expect(find.text('Sport Live'), findsOneWidget);
+  });
+
   testWidgets('channel detail opens player screen', (tester) async {
     await tester.pumpWidget(const LiveStreamApp());
+    await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).at(0), 'alice@streamhub.app');
     await tester.enterText(find.byType(TextField).at(1), 'password123');
-    await tester.tap(find.text('Se connecter'));
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.tap(find.byType(FilledButton));
     await tester.pumpAndSettle();
-
-    expect(find.text('Sport Live'), findsOneWidget);
 
     await tester.tap(find.text('Sport Live'));
     await tester.pumpAndSettle();

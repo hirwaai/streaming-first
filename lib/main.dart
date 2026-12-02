@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 
 import 'models.dart';
@@ -15,17 +18,56 @@ class LiveStreamApp extends StatefulWidget {
 }
 
 class _LiveStreamAppState extends State<LiveStreamApp> {
-  bool _isAuthenticated = true;
+  bool _isAuthenticated = false;
+  bool _isGuest = false;
+  bool _isBooting = true;
 
-  void _login() {
+  @override
+  void initState() {
+    super.initState();
+    _restoreSession();
+  }
+
+  Future<void> _restoreSession() async {
+    final preferences = await SharedPreferences.getInstance();
+    if (!mounted) return;
     setState(() {
-      _isAuthenticated = true;
+      _isAuthenticated = preferences.getBool('streamhub_authenticated') ?? false;
+      _isGuest = preferences.getBool('streamhub_guest') ?? false;
+      _isBooting = false;
     });
   }
 
-  void _logout() {
+  Future<void> _login() async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setBool('streamhub_authenticated', true);
+    await preferences.remove('streamhub_guest');
+    if (!mounted) return;
+    setState(() {
+      _isAuthenticated = true;
+      _isGuest = false;
+    });
+  }
+
+  Future<void> _continueAsGuest() async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setBool('streamhub_guest', true);
+    await preferences.remove('streamhub_authenticated');
+    if (!mounted) return;
+    setState(() {
+      _isGuest = true;
+      _isAuthenticated = false;
+    });
+  }
+
+  Future<void> _logout() async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove('streamhub_authenticated');
+    await preferences.remove('streamhub_guest');
+    if (!mounted) return;
     setState(() {
       _isAuthenticated = false;
+      _isGuest = false;
     });
   }
 
@@ -39,17 +81,27 @@ class _LiveStreamAppState extends State<LiveStreamApp> {
         useMaterial3: true,
         scaffoldBackgroundColor: const Color(0xFFF5F7FF),
       ),
-      home: _isAuthenticated
-          ? HomeScreen(onLogout: _logout)
-          : AuthScreen(onLoginSuccess: _login),
+      home: _isBooting
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : (_isAuthenticated || _isGuest)
+              ? HomeScreen(onLogout: _logout)
+              : AuthScreen(
+                  onLoginSuccess: _login,
+                  onContinueAsGuest: _continueAsGuest,
+                ),
     );
   }
 }
 
 class AuthScreen extends StatefulWidget {
-  const AuthScreen({super.key, required this.onLoginSuccess});
+  const AuthScreen({
+    super.key,
+    required this.onLoginSuccess,
+    required this.onContinueAsGuest,
+  });
 
-  final VoidCallback onLoginSuccess;
+  final Future<void> Function() onLoginSuccess;
+  final Future<void> Function() onContinueAsGuest;
 
   @override
   State<AuthScreen> createState() => _AuthScreenState();
@@ -103,7 +155,7 @@ class _AuthScreenState extends State<AuthScreen> {
       _loading = false;
     });
 
-    widget.onLoginSuccess();
+    await widget.onLoginSuccess();
   }
 
   @override
@@ -246,6 +298,15 @@ class _AuthScreenState extends State<AuthScreen> {
                           label: Text(actionLabel),
                         ),
                       ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _loading ? null : widget.onContinueAsGuest,
+                          icon: const Icon(Icons.visibility_outlined),
+                          label: const Text('Continuer sans compte'),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -327,6 +388,7 @@ class HomeTab extends StatelessWidget {
       description: 'Info en continu et analyses.',
       tagline: 'L’actualité en direct',
       color: 0xFF10B981,
+      isPremium: true,
       schedule: const [
         ProgramSlot(title: 'Actualités', time: '19:00', description: 'Le monde aujourd’hui'),
       ],
@@ -402,7 +464,13 @@ class HomeTab extends StatelessWidget {
                           Text(channel.description),
                         ],
                       ),
-                      trailing: Container(
+                      trailing: channel.isPremium
+                          ? const Chip(
+                              label: Text('Premium'),
+                              avatar: Icon(Icons.workspace_premium, size: 16),
+                              visualDensity: VisualDensity.compact,
+                            )
+                          : Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         decoration: BoxDecoration(
                           color: channel.status == 'Live' ? const Color(0xFFDCFCE7) : const Color(0xFFF3F4F6),
@@ -465,6 +533,16 @@ class ChannelDetailScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(channel.description),
                   const SizedBox(height: 18),
+                  if (channel.isPremium)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Chip(
+                        label: const Text('Contenu Premium'),
+                        avatar: const Icon(Icons.workspace_premium, size: 18),
+                        backgroundColor: const Color(0xFFFFF7ED),
+                        side: BorderSide(color: Colors.orange.shade300),
+                      ),
+                    ),
                   ElevatedButton.icon(
                     onPressed: () {
                       Navigator.of(context).push(
@@ -526,31 +604,52 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   late final VideoPlayerController _controller;
   String _quality = '720p';
   bool _playerReady = false;
+  bool _isRetrying = false;
+  int _retryCount = 0;
+  Timer? _retryTimer;
 
   @override
   void initState() {
     super.initState();
     _controller = VideoPlayerController.networkUrl(
-      Uri.parse('https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4'),
+      Uri.parse('https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8'),
     );
+    _initializePlayer();
+  }
 
-    _controller.initialize().then((_) {
-      if (mounted) {
-        setState(() {
-          _playerReady = true;
-        });
-      }
-    }).catchError((_) {
-      if (mounted) {
-        setState(() {
-          _playerReady = false;
-        });
-      }
+  Future<void> _initializePlayer() async {
+    if (!mounted) return;
+
+    setState(() {
+      _isRetrying = _retryCount > 0;
     });
+
+    try {
+      await _controller.initialize();
+      if (!mounted) return;
+      setState(() {
+        _playerReady = true;
+        _isRetrying = false;
+        _retryCount = 0;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _playerReady = false;
+        _isRetrying = _retryCount < 3;
+      });
+
+      if (_retryCount < 3) {
+        _retryCount++;
+        _retryTimer?.cancel();
+        _retryTimer = Timer(const Duration(seconds: 2), _initializePlayer);
+      }
+    }
   }
 
   @override
   void dispose() {
+    _retryTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -569,13 +668,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                 ? VideoPlayer(_controller)
                 : Container(
                     color: Colors.black,
-                    child: const Center(
+                    child: Center(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(Icons.videocam_off, color: Colors.white70, size: 40),
                           SizedBox(height: 8),
                           Text('Flux vidéo indisponible', style: TextStyle(color: Colors.white70)),
+                          if (_isRetrying) ...[
+                            SizedBox(height: 8),
+                            SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white70),
+                            ),
+                          ],
                         ],
                       ),
                     ),
