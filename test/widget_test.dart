@@ -81,6 +81,33 @@ void main() {
     expect(find.text('Chaînes'), findsOneWidget);
   });
 
+  testWidgets('search filters channels and favorite persists', (tester) async {
+    await tester.pumpWidget(const LiveStreamApp());
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).at(0), 'alice@streamhub.app');
+    await tester.enterText(find.byType(TextField).at(1), 'password123');
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'Sport');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sport Live'), findsOneWidget);
+    expect(find.text('News 24'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Ajouter aux favoris').first);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Favoris'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sport Live'), findsOneWidget);
+  });
+
   testWidgets('guest can browse without account', (tester) async {
     await tester.pumpWidget(const LiveStreamApp());
     await tester.pumpAndSettle();

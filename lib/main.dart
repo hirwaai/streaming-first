@@ -319,6 +319,47 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 }
 
+final List<Channel> appChannels = [
+  const Channel(
+    id: 1,
+    name: 'Sport Live',
+    category: 'Sport',
+    status: 'Live',
+    description: 'Direct du match de la journée.',
+    tagline: 'Interviews et analyses en direct',
+    color: 0xFF2563EB,
+    schedule: [
+      ProgramSlot(title: 'Match du jour', time: '18:00', description: 'Match de coupe'),
+      ProgramSlot(title: 'Le journal', time: '20:00', description: 'Informations sportives'),
+    ],
+  ),
+  const Channel(
+    id: 2,
+    name: 'News 24',
+    category: 'Info',
+    status: 'Live',
+    description: 'Info en continu et analyses.',
+    tagline: 'L’actualité en direct',
+    color: 0xFF10B981,
+    isPremium: true,
+    schedule: [
+      ProgramSlot(title: 'Actualités', time: '19:00', description: 'Le monde aujourd’hui'),
+    ],
+  ),
+  const Channel(
+    id: 3,
+    name: 'Mood TV',
+    category: 'Divertissement',
+    status: 'Hors ligne',
+    description: 'Culture et divertissement.',
+    tagline: 'Les meilleurs divertissements',
+    color: 0xFFF59E0B,
+    schedule: [
+      ProgramSlot(title: 'Mieux vivre', time: '21:00', description: 'Le talk de la semaine'),
+    ],
+  ),
+];
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.onLogout});
 
@@ -330,13 +371,52 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _selectedIndex = 0;
+  Set<int> _favoriteIds = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreFavorites();
+  }
+
+  Future<void> _restoreFavorites() async {
+    final preferences = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _favoriteIds = (preferences.getStringList('streamhub_favorites') ?? const [])
+          .map(int.tryParse)
+          .whereType<int>()
+          .toSet();
+    });
+  }
+
+  Future<void> _toggleFavorite(int channelId) async {
+    setState(() {
+      if (_favoriteIds.contains(channelId)) {
+        _favoriteIds.remove(channelId);
+      } else {
+        _favoriteIds.add(channelId);
+      }
+    });
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setStringList(
+      'streamhub_favorites',
+      _favoriteIds.map((id) => id.toString()).toList(),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final pages = <Widget>[
-      const HomeTab(),
+      HomeTab(
+        favoriteIds: _favoriteIds,
+        onToggleFavorite: _toggleFavorite,
+      ),
       const GuideTab(),
-      const FavoritesTab(),
+      FavoritesTab(
+        favoriteIds: _favoriteIds,
+        onToggleFavorite: _toggleFavorite,
+      ),
       ProfileTab(onLogout: widget.onLogout),
     ];
 
@@ -363,52 +443,40 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class HomeTab extends StatelessWidget {
-  const HomeTab({super.key});
+class HomeTab extends StatefulWidget {
+  const HomeTab({
+    super.key,
+    required this.favoriteIds,
+    required this.onToggleFavorite,
+  });
 
-  static final List<Channel> _channels = [
-    Channel(
-      id: 1,
-      name: 'Sport Live',
-      category: 'Sport',
-      status: 'Live',
-      description: 'Direct du match de la journée.',
-      tagline: 'Interviews et analyses en direct',
-      color: 0xFF2563EB,
-      schedule: const [
-        ProgramSlot(title: 'Match du jour', time: '18:00', description: 'Match de coupe'),
-        ProgramSlot(title: 'Le journal', time: '20:00', description: 'Informations sportives'),
-      ],
-    ),
-    Channel(
-      id: 2,
-      name: 'News 24',
-      category: 'Info',
-      status: 'Live',
-      description: 'Info en continu et analyses.',
-      tagline: 'L’actualité en direct',
-      color: 0xFF10B981,
-      isPremium: true,
-      schedule: const [
-        ProgramSlot(title: 'Actualités', time: '19:00', description: 'Le monde aujourd’hui'),
-      ],
-    ),
-    Channel(
-      id: 3,
-      name: 'Mood TV',
-      category: 'Divertissement',
-      status: 'Hors ligne',
-      description: 'Culture et divertissement.',
-      tagline: 'Les meilleurs divertissements',
-      color: 0xFFF59E0B,
-      schedule: const [
-        ProgramSlot(title: 'Mieux vivre', time: '21:00', description: 'Le talk de la semaine'),
-      ],
-    ),
-  ];
+  final Set<int> favoriteIds;
+  final Future<void> Function(int) onToggleFavorite;
+
+  @override
+  State<HomeTab> createState() => _HomeTabState();
+}
+
+class _HomeTabState extends State<HomeTab> {
+  final _searchController = TextEditingController();
+  String _category = 'Toutes';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final query = _searchController.text.trim().toLowerCase();
+    final channels = appChannels.where((channel) {
+      final matchesQuery = query.isEmpty ||
+          channel.name.toLowerCase().contains(query) ||
+          channel.description.toLowerCase().contains(query);
+      final matchesCategory = _category == 'Toutes' || channel.category == _category;
+      return matchesQuery && matchesCategory;
+    }).toList();
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
@@ -428,7 +496,28 @@ class HomeTab extends StatelessWidget {
                 )
               ],
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _searchController,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                hintText: 'Rechercher une chaîne ou une émission',
+                prefixIcon: Icon(Icons.search),
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              children: ['Toutes', 'Sport', 'Info', 'Divertissement'].map((category) {
+                return ChoiceChip(
+                  label: Text(category),
+                  selected: _category == category,
+                  onSelected: (_) => setState(() => _category = category),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 12),
             const Text(
               'Chaînes',
               style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
@@ -436,10 +525,10 @@ class HomeTab extends StatelessWidget {
             const SizedBox(height: 12),
             Expanded(
               child: ListView.separated(
-                itemCount: _channels.length,
+                itemCount: channels.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 12),
                 itemBuilder: (context, index) {
-                  final channel = _channels[index];
+                  final channel = channels[index];
                   return Card(
                     elevation: 0,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
@@ -459,35 +548,35 @@ class HomeTab extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const SizedBox(height: 4),
-                          Text(channel.category),
+                          Text(
+                            '${channel.category} • ${channel.isPremium ? 'Premium' : channel.status}',
+                          ),
                           const SizedBox(height: 6),
                           Text(channel.description),
                         ],
                       ),
-                      trailing: channel.isPremium
-                          ? const Chip(
-                              label: Text('Premium'),
-                              avatar: Icon(Icons.workspace_premium, size: 16),
-                              visualDensity: VisualDensity.compact,
-                            )
-                          : Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: channel.status == 'Live' ? const Color(0xFFDCFCE7) : const Color(0xFFF3F4F6),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          channel.status,
-                          style: TextStyle(
-                            color: channel.status == 'Live' ? const Color(0xFF166534) : const Color(0xFF374151),
-                            fontWeight: FontWeight.w600,
-                          ),
+                      trailing: IconButton(
+                        tooltip: widget.favoriteIds.contains(channel.id)
+                            ? 'Retirer des favoris'
+                            : 'Ajouter aux favoris',
+                        onPressed: () => widget.onToggleFavorite(channel.id),
+                        icon: Icon(
+                          widget.favoriteIds.contains(channel.id)
+                              ? Icons.favorite
+                              : Icons.favorite_border,
+                          color: widget.favoriteIds.contains(channel.id)
+                              ? Colors.red
+                              : null,
                         ),
                       ),
                       onTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
-                            builder: (_) => ChannelDetailScreen(channel: channel),
+                            builder: (_) => ChannelDetailScreen(
+                              channel: channel,
+                              isFavorite: widget.favoriteIds.contains(channel.id),
+                              onToggleFavorite: widget.onToggleFavorite,
+                            ),
                           ),
                         );
                       },
@@ -504,15 +593,32 @@ class HomeTab extends StatelessWidget {
 }
 
 class ChannelDetailScreen extends StatelessWidget {
-  const ChannelDetailScreen({super.key, required this.channel});
+  const ChannelDetailScreen({
+    super.key,
+    required this.channel,
+    required this.isFavorite,
+    required this.onToggleFavorite,
+  });
 
   final Channel channel;
+  final bool isFavorite;
+  final Future<void> Function(int) onToggleFavorite;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: Text(channel.name),
+        actions: [
+          IconButton(
+            tooltip: isFavorite ? 'Retirer des favoris' : 'Ajouter aux favoris',
+            onPressed: () => onToggleFavorite(channel.id),
+            icon: Icon(
+              isFavorite ? Icons.favorite : Icons.favorite_border,
+              color: isFavorite ? Colors.red : null,
+            ),
+          ),
+        ],
       ),
       body: Padding(
         padding: const EdgeInsets.all(20),
@@ -603,6 +709,7 @@ class VideoPlayerScreen extends StatefulWidget {
 class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   late final VideoPlayerController _controller;
   String _quality = '720p';
+  double _volume = 1;
   bool _playerReady = false;
   bool _isRetrying = false;
   int _retryCount = 0;
@@ -660,8 +767,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       appBar: AppBar(
         title: Text('${widget.channel.name} live'),
       ),
-      body: Column(
-        children: [
+      body: SingleChildScrollView(
+        child: Column(
+          children: [
           AspectRatio(
             aspectRatio: 16 / 9,
             child: _playerReady
@@ -723,8 +831,29 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
               ],
             ),
           ),
-          const Expanded(child: SizedBox()),
-        ],
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Icon(_volume == 0 ? Icons.volume_off : Icons.volume_up),
+                Expanded(
+                  child: Slider(
+                    value: _volume,
+                    onChanged: (value) {
+                      setState(() {
+                        _volume = value;
+                      });
+                      _controller.setVolume(value);
+                    },
+                  ),
+                ),
+                Chip(label: Text('Qualité $_quality')),
+              ],
+            ),
+          ),
+            const SizedBox(height: 16),
+          ],
+        ),
       ),
     );
   }
@@ -777,11 +906,20 @@ class GuideTab extends StatelessWidget {
 }
 
 class FavoritesTab extends StatelessWidget {
-  const FavoritesTab({super.key});
+  const FavoritesTab({
+    super.key,
+    required this.favoriteIds,
+    required this.onToggleFavorite,
+  });
+
+  final Set<int> favoriteIds;
+  final Future<void> Function(int) onToggleFavorite;
 
   @override
   Widget build(BuildContext context) {
-    const favorites = ['Sport Live', 'News 24'];
+    final favorites = appChannels
+        .where((channel) => favoriteIds.contains(channel.id))
+        .toList();
 
     return SafeArea(
       child: Padding(
@@ -792,20 +930,40 @@ class FavoritesTab extends StatelessWidget {
             const Text('Mes chaînes', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
             const SizedBox(height: 20),
             Expanded(
-              child: ListView(
-                children: favorites
-                    .map(
-                      (favorite) => Card(
-                        margin: const EdgeInsets.only(bottom: 12),
-                        child: ListTile(
-                          leading: const Icon(Icons.star, color: Colors.amber),
-                          title: Text(favorite),
-                          trailing: const Icon(Icons.chevron_right),
-                        ),
-                      ),
+              child: favorites.isEmpty
+                  ? const Center(
+                      child: Text('Aucune chaîne favorite pour le moment.'),
                     )
-                    .toList(),
-              ),
+                  : ListView(
+                      children: favorites
+                          .map(
+                            (channel) => Card(
+                              margin: const EdgeInsets.only(bottom: 12),
+                              child: ListTile(
+                                leading: const Icon(Icons.star, color: Colors.amber),
+                                title: Text(channel.name),
+                                subtitle: Text(channel.category),
+                                trailing: IconButton(
+                                  tooltip: 'Retirer des favoris',
+                                  onPressed: () => onToggleFavorite(channel.id),
+                                  icon: const Icon(Icons.favorite, color: Colors.red),
+                                ),
+                                onTap: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => ChannelDetailScreen(
+                                        channel: channel,
+                                        isFavorite: true,
+                                        onToggleFavorite: onToggleFavorite,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
             ),
           ],
         ),
