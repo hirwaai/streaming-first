@@ -21,6 +21,9 @@ class Channel {
     required this.color,
     required this.schedule,
     this.isPremium = false,
+    this.logoUrl,
+    this.streamUrl,
+    this.country,
   });
 
   final int id;
@@ -32,6 +35,9 @@ class Channel {
   final int color;
   final List<ProgramSlot> schedule;
   final bool isPremium;
+  final String? logoUrl;
+  final String? streamUrl;
+  final String? country;
 }
 
 class AppUser {

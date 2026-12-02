@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 
+import 'iptv_service.dart';
 import 'models.dart';
 
 void main() {
@@ -372,11 +373,37 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _selectedIndex = 0;
   Set<int> _favoriteIds = {};
+  List<Channel> _channels = appChannels;
+  bool _isLoadingIptv = true;
+  String? _iptvError;
 
   @override
   void initState() {
     super.initState();
     _restoreFavorites();
+    _loadIptvCatalog();
+  }
+
+  Future<void> _loadIptvCatalog() async {
+    try {
+      final channels = await IptvService().fetchChannels(limit: 120);
+      if (!mounted) return;
+      if (channels.isEmpty) {
+        throw Exception('Aucune chaîne exploitable reçue');
+      }
+      setState(() {
+        _channels = channels;
+        _isLoadingIptv = false;
+        _iptvError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _channels = appChannels;
+        _isLoadingIptv = false;
+        _iptvError = 'Catalogue IPTV temporairement indisponible';
+      });
+    }
   }
 
   Future<void> _restoreFavorites() async {
@@ -409,11 +436,15 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final pages = <Widget>[
       HomeTab(
+        channels: _channels,
+        isLoading: _isLoadingIptv,
+        errorMessage: _iptvError,
         favoriteIds: _favoriteIds,
         onToggleFavorite: _toggleFavorite,
       ),
       const GuideTab(),
       FavoritesTab(
+        channels: _channels,
         favoriteIds: _favoriteIds,
         onToggleFavorite: _toggleFavorite,
       ),
@@ -446,10 +477,16 @@ class _HomeScreenState extends State<HomeScreen> {
 class HomeTab extends StatefulWidget {
   const HomeTab({
     super.key,
+    required this.channels,
+    required this.isLoading,
+    required this.errorMessage,
     required this.favoriteIds,
     required this.onToggleFavorite,
   });
 
+  final List<Channel> channels;
+  final bool isLoading;
+  final String? errorMessage;
   final Set<int> favoriteIds;
   final Future<void> Function(int) onToggleFavorite;
 
@@ -470,7 +507,7 @@ class _HomeTabState extends State<HomeTab> {
   @override
   Widget build(BuildContext context) {
     final query = _searchController.text.trim().toLowerCase();
-    final channels = appChannels.where((channel) {
+    final channels = widget.channels.where((channel) {
       final matchesQuery = query.isEmpty ||
           channel.name.toLowerCase().contains(query) ||
           channel.description.toLowerCase().contains(query);
@@ -517,6 +554,19 @@ class _HomeTabState extends State<HomeTab> {
                 );
               }).toList(),
             ),
+            if (widget.isLoading)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: LinearProgressIndicator(),
+              ),
+            if (widget.errorMessage != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  widget.errorMessage!,
+                  style: const TextStyle(color: Color(0xFFB91C1C)),
+                ),
+              ),
             const SizedBox(height: 12),
             const Text(
               'Chaînes',
@@ -538,10 +588,15 @@ class _HomeTabState extends State<HomeTab> {
                       leading: CircleAvatar(
                         radius: 28,
                         backgroundColor: Color(channel.color),
-                        child: Text(
-                          channel.name.substring(0, 1),
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                        ),
+                        backgroundImage: channel.logoUrl == null
+                            ? null
+                            : NetworkImage(channel.logoUrl!),
+                        child: channel.logoUrl == null
+                            ? Text(
+                                channel.name.substring(0, 1),
+                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                              )
+                            : null,
                       ),
                       title: Text(channel.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                       subtitle: Column(
@@ -719,7 +774,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   void initState() {
     super.initState();
     _controller = VideoPlayerController.networkUrl(
-      Uri.parse('https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8'),
+      Uri.parse(
+        widget.channel.streamUrl ??
+            'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+      ),
     );
     _initializePlayer();
   }
@@ -908,16 +966,18 @@ class GuideTab extends StatelessWidget {
 class FavoritesTab extends StatelessWidget {
   const FavoritesTab({
     super.key,
+    required this.channels,
     required this.favoriteIds,
     required this.onToggleFavorite,
   });
 
+  final List<Channel> channels;
   final Set<int> favoriteIds;
   final Future<void> Function(int) onToggleFavorite;
 
   @override
   Widget build(BuildContext context) {
-    final favorites = appChannels
+    final favorites = channels
         .where((channel) => favoriteIds.contains(channel.id))
         .toList();
 
