@@ -39,6 +39,13 @@ class IptvService {
       final url = item['url'] as String?;
       if (channelId == null || url == null || url.isEmpty) continue;
 
+      final parsedUrl = Uri.tryParse(url);
+      if (parsedUrl == null ||
+          parsedUrl.scheme != 'https' ||
+          !parsedUrl.path.toLowerCase().endsWith('.m3u8')) {
+        continue;
+      }
+
       final labels = (item['labels'] as List<dynamic>? ?? const [])
           .map((label) => label.toString())
           .toSet();

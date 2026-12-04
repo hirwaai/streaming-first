@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 
+import 'hls_video.dart';
 import 'iptv_service.dart';
 import 'models.dart';
 
@@ -762,7 +764,7 @@ class VideoPlayerScreen extends StatefulWidget {
 }
 
 class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
-  late final VideoPlayerController _controller;
+  VideoPlayerController? _controller;
   String _quality = '720p';
   double _volume = 1;
   bool _playerReady = false;
@@ -773,24 +775,27 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   @override
   void initState() {
     super.initState();
-    _controller = VideoPlayerController.networkUrl(
-      Uri.parse(
-        widget.channel.streamUrl ??
-            'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
-      ),
-    );
-    _initializePlayer();
+    if (!kIsWeb) {
+      _controller = VideoPlayerController.networkUrl(
+        Uri.parse(_streamUrl),
+      );
+      _initializePlayer();
+    }
   }
 
+  String get _streamUrl => widget.channel.streamUrl ??
+      'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
+
   Future<void> _initializePlayer() async {
-    if (!mounted) return;
+    final controller = _controller;
+    if (!mounted || controller == null) return;
 
     setState(() {
       _isRetrying = _retryCount > 0;
     });
 
     try {
-      await _controller.initialize();
+      await controller.initialize();
       if (!mounted) return;
       setState(() {
         _playerReady = true;
@@ -815,7 +820,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   @override
   void dispose() {
     _retryTimer?.cancel();
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
@@ -830,8 +835,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
           children: [
           AspectRatio(
             aspectRatio: 16 / 9,
-            child: _playerReady
-                ? VideoPlayer(_controller)
+            child: kIsWeb
+              ? HlsVideo(url: _streamUrl)
+              : _playerReady
+                ? VideoPlayer(_controller!)
                 : Container(
                     color: Colors.black,
                     child: Center(
@@ -854,7 +861,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                     ),
                   ),
           ),
-          Padding(
+          if (!kIsWeb) Padding(
             padding: const EdgeInsets.all(16),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -862,13 +869,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                 ElevatedButton.icon(
                   onPressed: _playerReady
                       ? () {
+                          final controller = _controller;
+                          if (controller == null) return;
                           setState(() {
-                            _controller.value.isPlaying ? _controller.pause() : _controller.play();
+                            controller.value.isPlaying ? controller.pause() : controller.play();
                           });
                         }
                       : null,
-                  icon: Icon(_controller.value.isPlaying ? Icons.pause : Icons.play_arrow),
-                  label: Text(_controller.value.isPlaying ? 'Pause' : 'Lecture'),
+                  icon: Icon(_controller?.value.isPlaying == true ? Icons.pause : Icons.play_arrow),
+                  label: Text(_controller?.value.isPlaying == true ? 'Pause' : 'Lecture'),
                 ),
                 DropdownButton<String>(
                   value: _quality,
@@ -889,7 +898,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
               ],
             ),
           ),
-          Padding(
+          if (!kIsWeb) Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
@@ -901,7 +910,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                       setState(() {
                         _volume = value;
                       });
-                      _controller.setVolume(value);
+                      _controller?.setVolume(value);
                     },
                   ),
                 ),
